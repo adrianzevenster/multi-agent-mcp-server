@@ -110,9 +110,6 @@ Rules:
 
 
 def system_for_agent(agent_name: str) -> str:
-    n = (agent_name or "default").lower().strip()
-    if n in {"fastfinance_ads", "fastfinance", "fast_finance", "ads"}:
-        return FAST_FINANCE_SYSTEM.strip()
-    if n in {"school_of_hard_knocks", "hardknocks", "hard_knocks", "coach"}:
-        return HARD_KNOCKS_SYSTEM.strip()
-    return DEFAULT_SYSTEM.strip()
+    # Delegates to the policy registry; local import avoids a cycle.
+    from app.agents.policies import policy_for
+    return policy_for(agent_name).system_prompt

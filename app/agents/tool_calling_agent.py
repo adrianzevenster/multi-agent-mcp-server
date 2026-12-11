@@ -8,8 +8,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.logging_db import DbLogger
 from app.mcp.tool_registry import ToolRegistry
-from app.agents.system_prompts import system_for_agent
 from app.agents.compliance import validate_ad_payload
+from app.agents.policies import AgentPolicy, policy_for
 
 from app.llm.ollama_client import OllamaClient
 from app.llm.openai_compat_client import OpenAICompatClient
@@ -245,8 +245,6 @@ class ToolCallingAgent:
         except Exception:
             return False
 
-    AD_AGENT_KEYS = {"fastfinance", "fast_finance", "fastfinance_ads", "ads"}
-
     @staticmethod
     def _rag_context_from_tool_calls(tool_calls: List[Dict[str, Any]]) -> str:
         return "\n".join(
@@ -259,7 +257,7 @@ class ToolCallingAgent:
 
     def _ad_compliance_gate(
             self,
-            agent_key: str,
+            policy: AgentPolicy,
             out: str,
             tool_calls: List[Dict[str, Any]],
     ) -> Tuple[str, List[str]]:
@@ -268,7 +266,7 @@ class ToolCallingAgent:
         Non-ad agents and non-ad outputs pass through untouched.
         Returns (output, violations); violations non-empty means blocked.
         """
-        if agent_key not in self.AD_AGENT_KEYS:
+        if not policy.ad_compliance:
             return out, []
         try:
             obj = json.loads(out)
@@ -283,6 +281,66 @@ class ToolCallingAgent:
             blocked = "Ad copy blocked by compliance checks: " + "; ".join(violations)
             return blocked, violations
         return out, []
+
+    def _enforce_ad_compliance(
+            self,
+            *,
+            policy: AgentPolicy,
+            out: str,
+            tool_calls: List[Dict[str, Any]],
+            message: str,
+            run_id: str,
+            agent_name: str,
+    ) -> Tuple[str, bool]:
+        """
+        Gate `out` through ad compliance. On violations, retry generation once
+        with the violation list as feedback; if the retry is still
+        non-compliant, return the blocked message. Returns (output, blocked).
+        """
+        gated, violations = self._ad_compliance_gate(policy, out, tool_calls)
+        if not violations:
+            return out, False
+
+        self._log("compliance_retry", {"violations": violations}, run_id=run_id, agent_name=agent_name)
+        feedback = (
+            message
+            + "\n\nYour previous ad output was rejected by compliance checks:\n- "
+            + "\n- ".join(violations)
+            + "\nRegenerate the ads and fix ALL violations:"
+            + '\n- include the exact disclaimer "T&Cs and eligibility apply." in every primary_text'
+            + "\n- no forbidden claims (instant, guaranteed, timelines, risk-free, no credit checks)"
+            + "\n- no figures that are not present in the provided facts"
+            + '\nReturn ONLY {"type":"final","output":"<ad schema JSON string>"}.'
+        )
+        prompt = self._build_prompt(include_tools=False, tools_desc="", message=feedback)
+        try:
+            raw = self._llm(policy.system_prompt, prompt)
+        except Exception as e:
+            self._log("compliance_retry_error", {"error": str(e)}, run_id=run_id, agent_name=agent_name)
+            return gated, True
+        self._log("llm_raw", {"step": "compliance_retry", "raw": raw}, run_id=run_id, agent_name=agent_name)
+
+        parsed = self._safe_parse_json(raw)
+        candidate = None
+        if parsed:
+            if parsed.get("type") == "final":
+                candidate = self._normalize_final_output(parsed.get("output", ""))
+            elif self._looks_like_type_less_final(parsed):
+                candidate = self._normalize_final_output(parsed.get("output", parsed))
+
+        if candidate:
+            regated, still_violating = self._ad_compliance_gate(policy, candidate, tool_calls)
+            if not still_violating:
+                self._log(
+                    "final_compliance_retry_accepted",
+                    {"output": candidate},
+                    run_id=run_id,
+                    agent_name=agent_name,
+                )
+                return candidate, False
+            return regated, True
+
+        return gated, True
 
     def _force_finalize_safely(
             self,
@@ -327,10 +385,8 @@ class ToolCallingAgent:
         tool_calls: List[Dict[str, Any]] = []
 
         tools_desc = json.dumps(self.registry.list(), ensure_ascii=False)
-        agent_key = (agent_name or "default").lower().strip()
-
-        TOOLS_ENABLED_AGENT = {"default", "fastfinance", "sme_business"}
-        tools_allowed = agent_key in TOOLS_ENABLED_AGENT
+        policy = policy_for(agent_name)
+        tools_allowed = policy.tools_enabled
 
         include_tools = tools_allowed
         prompt = self._build_prompt(include_tools=include_tools, tools_desc=tools_desc, message=message)
@@ -384,7 +440,7 @@ class ToolCallingAgent:
                 self._log("final_fastpath_ragtest_error", {"error": str(e)}, run_id=run_id, agent_name=agent_name)
                 return run_id, "I couldn't complete the request.", tool_calls
 
-        if agent_key in {"fastfinance", "fast_finance"} and tools_allowed and self._wants_ads(msg):
+        if policy.name == "fastfinance" and tools_allowed and self._wants_ads(msg):
             try:
                 hits = self.registry.call(
                     "rag_search",
@@ -410,7 +466,7 @@ class ToolCallingAgent:
             except Exception:
                 hits = []
 
-            system = system_for_agent(agent_name)
+            system = policy.system_prompt
             results_block = [{"name": "rag_search", "ok": True, "result": hits}]
             ff_prompt = self._build_prompt(
                 include_tools=False,
@@ -431,14 +487,12 @@ class ToolCallingAgent:
                     try:
                         obj = json.loads(out) if isinstance(out, str) else out
                         if isinstance(obj, dict) and self._fastfinance_ads_valid(obj):
-                            out, violations = self._ad_compliance_gate(agent_key, out, tool_calls)
-                            if violations:
-                                self._log(
-                                    "final_blocked_compliance",
-                                    {"output": out, "violations": violations},
-                                    run_id=run_id,
-                                    agent_name=agent_name,
-                                )
+                            out, blocked = self._enforce_ad_compliance(
+                                policy=policy, out=out, tool_calls=tool_calls,
+                                message=message, run_id=run_id, agent_name=agent_name,
+                            )
+                            if blocked:
+                                self._log("final_blocked_compliance", {"output": out}, run_id=run_id, agent_name=agent_name)
                                 return run_id, out, tool_calls
                             self._log("final_fastfinance_ads", {"output": out}, run_id=run_id, agent_name=agent_name)
                             return run_id, out, tool_calls
@@ -454,7 +508,7 @@ class ToolCallingAgent:
         last_results_block: Optional[List[Dict[str, Any]]] = None
 
         for step in range(self.max_steps):
-            system = system_for_agent(agent_name)
+            system = policy.system_prompt
             raw = self._llm(system, prompt)
             self._log("llm_raw", {"step": step, "raw": raw}, run_id=run_id, agent_name=agent_name)
 
@@ -466,14 +520,12 @@ class ToolCallingAgent:
 
             if self._looks_like_type_less_final(parsed):
                 out = self._normalize_final_output(parsed.get("output", parsed))
-                out, violations = self._ad_compliance_gate(agent_key, out, tool_calls)
-                if violations:
-                    self._log(
-                        "final_blocked_compliance",
-                        {"output": out, "violations": violations},
-                        run_id=run_id,
-                        agent_name=agent_name,
-                    )
+                out, blocked = self._enforce_ad_compliance(
+                    policy=policy, out=out, tool_calls=tool_calls,
+                    message=message, run_id=run_id, agent_name=agent_name,
+                )
+                if blocked:
+                    self._log("final_blocked_compliance", {"output": out}, run_id=run_id, agent_name=agent_name)
                     return run_id, out, tool_calls
                 self._log("final_typeless_json", {"output": out}, run_id=run_id, agent_name=agent_name)
                 return run_id, out, tool_calls
@@ -532,7 +584,7 @@ class ToolCallingAgent:
                             args["min_score"] = env_min_f
 
                     msg_lower = (message or "").lower()
-                    is_fastfinance = (agent_key in {"fastfinance", "fast_finance"}) or ("fast finance" in msg_lower)
+                    is_fastfinance = (policy.name == "fastfinance") or ("fast finance" in msg_lower)
                     if is_fastfinance:
                         if not args.get("brand"):
                             args["brand"] = "Fast Finance"
@@ -602,14 +654,12 @@ class ToolCallingAgent:
                             else:
                                 out = "I couldn't complete the request."
 
-                out, violations = self._ad_compliance_gate(agent_key, out, tool_calls)
-                if violations:
-                    self._log(
-                        "final_blocked_compliance",
-                        {"output": out, "violations": violations},
-                        run_id=run_id,
-                        agent_name=agent_name,
-                    )
+                out, blocked = self._enforce_ad_compliance(
+                    policy=policy, out=out, tool_calls=tool_calls,
+                    message=message, run_id=run_id, agent_name=agent_name,
+                )
+                if blocked:
+                    self._log("final_blocked_compliance", {"output": out}, run_id=run_id, agent_name=agent_name)
                     return run_id, out, tool_calls
 
                 self._log("final", {"output": out}, run_id=run_id, agent_name=agent_name)
