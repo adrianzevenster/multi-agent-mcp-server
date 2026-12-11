@@ -64,7 +64,7 @@ curl -s -X POST http://localhost:8001/chat \
 - **fastfinance_ads**: generates ad copy for a fictional lender as a fixed JSON schema. Grounded in brand/product documents retrieved from Qdrant; the schema is validated (three ads, mandatory disclaimer) before the response is accepted.
 - **school_of_hard_knocks**: blunt coaching persona, fixed section format, tools disabled.
 
-Tool availability is enforced in code (an allowlist per agent), not just in the prompt. If a tools-disabled agent emits a tool call, the agent re-prompts once with tools stripped.
+Capabilities are declared per agent in `app/agents/policies.py` (system prompt, tool access, compliance gating) and enforced by the loop, not just requested in the prompt. If a tools-disabled agent emits a tool call, the agent re-prompts once with tools stripped. Adding an agent is a new `AgentPolicy` entry.
 
 ## Observability
 
@@ -116,7 +116,7 @@ Generated ad copy is validated before it leaves the agent (`app/agents/complianc
 - **Invented figures** are rejected: any monetary amount, rate, or "up to X" claim that does not appear in the retrieved context is treated as fabricated.
 - The mandatory disclaimer and three-ad schema are enforced.
 
-A blocked generation returns an explanation ("Ad copy blocked by compliance checks: ...") and logs a `final_blocked_compliance` event with the violation list. The rules live in data as documents *and* in code as the gate; the prompt asks, the gate enforces.
+On a violation, the agent retries generation once with the violation list fed back as explicit instructions (`compliance_retry` event); if the retry is still non-compliant, the caller gets an explanation ("Ad copy blocked by compliance checks: ...") and a `final_blocked_compliance` event records the details. The rules live in data as documents *and* in code as the gate; the prompt asks, the gate enforces.
 
 ## Development
 

@@ -103,13 +103,26 @@ def test_payload_flags_which_ad_violates():
 
 # ------------------------------------------------------------ agent integration
 
-def test_agent_blocks_noncompliant_final():
+def test_agent_blocks_when_retry_also_violates():
     bad = dict(CLEAN_AD, primary_text="Get instant access to N1M. T&Cs and eligibility apply.")
-    final = json.dumps({"type": "final", "output": json.dumps(payload_with(bad))})
-    agent, _ = make_agent([final])
+    bad_final = json.dumps({"type": "final", "output": json.dumps(payload_with(bad))})
+    agent, llm = make_agent([bad_final, bad_final])
     _, out, _ = agent.run("campaign for SME credit line", run_id=None, agent_name="fastfinance_ads")
     assert out.startswith("Ad copy blocked by compliance checks:")
     assert "instant" in out
+    assert len(llm.calls) == 2  # original + one feedback retry, never more
+
+
+def test_agent_retry_with_feedback_recovers():
+    bad = dict(CLEAN_AD, primary_text="Instant approval for SMEs. T&Cs and eligibility apply.")
+    bad_final = json.dumps({"type": "final", "output": json.dumps(payload_with(bad))})
+    good_final = json.dumps({"type": "final", "output": json.dumps(payload_with(dict(CLEAN_AD)))})
+    agent, llm = make_agent([bad_final, good_final])
+    _, out, _ = agent.run("campaign for SME credit line", run_id=None, agent_name="fastfinance_ads")
+    assert json.loads(out)["ads"][0]["headline"] == "Grow Your Business"
+    # the retry prompt carries the violation feedback
+    assert "rejected by compliance checks" in llm.calls[1]["prompt"]
+    assert "instant" in llm.calls[1]["prompt"]
 
 
 def test_agent_passes_compliant_final():
