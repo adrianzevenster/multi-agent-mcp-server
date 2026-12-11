@@ -211,6 +211,14 @@ class ToolCallingAgent:
             return True
         if all(k in parsed for k in ("brand", "product")):
             return True
+        # Sectioned text payloads (e.g. coaching output): a dict of
+        # non-empty string sections with no protocol keys.
+        if (
+            len(parsed) >= 2
+            and "calls" not in parsed
+            and all(isinstance(v, str) and v.strip() for v in parsed.values())
+        ):
+            return True
         return False
 
     @staticmethod
@@ -408,7 +416,7 @@ class ToolCallingAgent:
                 return run_id, out, tool_calls
 
             if self._looks_like_type_less_final(parsed):
-                out = self._normalize_final_output(parsed)
+                out = self._normalize_final_output(parsed.get("output", parsed))
                 self._log("final_typeless_json", {"output": out}, run_id=run_id, agent_name=agent_name)
                 return run_id, out, tool_calls
 
@@ -515,6 +523,15 @@ class ToolCallingAgent:
             if msg_type == "final":
                 out_raw = parsed.get("output", "")
                 out = self._normalize_final_output(out_raw)
+
+                # Models occasionally emit {"type":"final"} with no content;
+                # never return an empty 200 to the caller.
+                if not out.strip():
+                    out = self._force_finalize_safely(
+                        message=message, tool_calls=tool_calls, last_results_block=last_results_block
+                    )
+                    self._log("final_empty_coerced", {"output": out}, run_id=run_id, agent_name=agent_name)
+                    return run_id, out, tool_calls
 
                 if not self._wants_retrieved_hits_only(message):
                     if out.strip().startswith("[") and ("doc_id" in out or "chunk_id" in out or "metadata" in out or "score" in out):
