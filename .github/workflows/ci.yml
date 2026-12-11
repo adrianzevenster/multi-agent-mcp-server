@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Syntax gate: catches broken modules on any branch before anything else.
+      - name: Compile all sources
+        run: python -m compileall -q app scripts tests
+
+      # Agent/registry tests run without torch or sentence-transformers;
+      # keep CI light by installing only what the tested modules import.
+      - name: Install test dependencies
+        run: pip install fastapi pydantic python-dotenv requests SQLAlchemy pytest
+
+      - name: Run tests
+        run: python -m pytest tests/ -q
