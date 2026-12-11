@@ -1,229 +1,131 @@
-
 # Multi Agent RAG MCP
 
-Multi Agent RAG MCP is a **local-first agent + RAG stack** built around:
-
-- **Ollama** for running LLMs locally
-- **Qdrant** as the vector database for retrieval
-- A lightweight API/UI layer to test, iterate, and ship agent-driven retrieval (not just “UI over prompts”)
-
-This repo is focused on **agent-driven retrieval that routes context dynamically** and keeps the system modular enough to swap models, embeddings, chunking, and retrieval strategies without rewriting the whole app.
-
----
-
-## What this project does
-
-- Ingests documents into a **vector index** (Qdrant)
-- Runs **semantic search + retrieval** for a user prompt
-- Builds a **grounded context block** (RAG context)
-- Sends the prompt + retrieved context to an **Ollama-hosted model**
-- Returns an answer with a bias toward **faithfulness** (answering from retrieved sources)
-
----
-
-## High-level architecture
+A **local-first agent + RAG stack**: Ollama for inference, Qdrant for retrieval, FastAPI for the agent runtime and tool registry, Streamlit for the UI, and an audit log of every step every agent takes. No managed AI APIs anywhere in the request path.
 
 ```
 User/UI
-|
-v
-API (chat endpoint)
-|
-+--> Retriever (Qdrant) ----> Top-k chunks
-|
-+--> Prompt builder --------> Grounded context prompt
-|
-+--> LLM runtime (Ollama) --> Final response
+  |
+  v
+API (/chat)
+  |
+  +--> ToolCallingAgent (strict JSON protocol)
+  |       |
+  |       +--> ToolRegistry --> rag_search --> Qdrant (top-k chunks)
+  |       |
+  |       +--> LLM runtime (Ollama or any OpenAI-compatible server)
+  |
+  +--> Event log (every message, raw LLM output, tool call, tool result)
 ```
 
-## Key components
+## What's in the box
 
-### 1) Qdrant (Vector DB)
+| Piece | Where | What it does |
+|---|---|---|
+| Agent loop | `app/agents/tool_calling_agent.py` | Strict JSON tool protocol, max one tool call per request, forced finalisation, guards against fabricated retrieval evidence and empty finals |
+| Agent personas | `app/agents/system_prompts.py` | `default` (tool calling), `fastfinance_ads` (compliance-constrained ad copy), `school_of_hard_knocks` (coaching) |
+| Tool registry | `app/mcp/` | HTTP tool registry: `GET /mcp/tools`, `POST /mcp/call` |
+| RAG | `app/rag/` | Paragraph chunking, `all-mpnet-base-v2` embeddings with a content-hash SQLite cache, raw-HTTP Qdrant client |
+| Audit log | `app/core/logging_db.py` | Every event with `run_id`; replay via `GET /events` |
+| UI | `app/ui/streamlit_app.py` | Drive agents, inspect tool calls and events |
 
-Qdrant stores:
-- embeddings
-- chunk text
-- metadata (source, doc name, page/section, timestamps, tags)
+> Naming note: the `/mcp/*` endpoints are an MCP-*style* HTTP tool registry, not an implementation of the Model Context Protocol. MCP clients cannot connect to them.
 
-Used for:
-- Top-k nearest neighbor retrieval
-- Filtering/routing by metadata (when enabled)
+## Quickstart
 
-### 2) Ollama (LLM runtime)
-
-Ollama provides:
-- local model serving
-- predictable latency and costs
-- easy experimentation across models (e.g., llama3.x, mistral, etc.)
-
-### 3) RAG formatting utilities
-
-There is a small formatting layer to build a consistent “retrieved context” block used by the model.
-
-## How retrieval is grounded
-
-The system is designed so the model:
-- answers **from the retrieved chunks first**
-- avoids inventing details when context is missing
-- can explicitly say “not found in retrieved context” when appropriate
-
-This is the difference between “RAG as a UI feature” vs **retrieval as a first-class system behavior**.
-
----
-
-## Running locally
-
-### Prerequisites
-
-- Docker + Docker Compose
-- Ollama installed (or running in a container)
-- Python 3.10+ (if running services locally outside Docker)
-
-### Start Qdrant
-
-If using Docker:
-```bash
-docker run -p 6333:6333 -p 6334:6334 qdrant/qdrant
-```
-
-### Start Ollama
-
-If running locally:
-```bash
-ollama serve
-```
-
-Pull a model:
-```bash
-ollama pull llama3.1
-```
-
-### Run the app
-
-Depending on how your repo is wired, one of these will apply:
-```bash
-python app.py
-```
-
-or (if FastAPI / Uvicorn):
-```bash
-uvicorn app:app --reload --host 0.0.0.0 --port 8000
-```
-
----
-
-## Environment variables
-
-Create a `.env` file for local config. Typical variables:
+Requires Docker + Docker Compose. First start pulls the LLM (via `ollama-init`) and the embedding model, so give it a few minutes.
 
 ```bash
-# Ollama
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.1
+cp .env.example .env
+docker compose up -d --build
 
-# Qdrant
-QDRANT_URL=http://localhost:6333
-QDRANT_COLLECTION=Multi Agent RAG MCP
-
-# Retrieval
-TOP_K=8
-MIN_SCORE=0.2
-
-# Chunking / Embeddings (if applicable)
-EMBEDDING_MODEL=...
-CHUNK_SIZE=...
-CHUNK_OVERLAP=...
+# seed the Fast Finance demo documents into Qdrant
+docker compose --profile seed run --rm rag-seed
 ```
 
-> Keep secrets and local paths out of git. Use `.gitignore` for `.env`.
+Then:
 
----
+- UI: http://localhost:8501
+- API: http://localhost:8001 (container port 8000) with docs at `/docs`
+- Qdrant: http://localhost:6333
 
-## Ingestion pipeline (typical flow)
+Smoke test:
 
-1. Extract text from PDFs/docs
-2. Chunk into semantic units
-3. Embed each chunk
-4. Upsert into Qdrant with metadata
-
-Example structure stored in Qdrant payload:
-```json
-{
-  "text": "chunk content...",
-  "doc_id": "medical_ai.pdf",
-  "source": "local",
-  "page": 12,
-  "section": "intro",
-  "created_at": "2025-12-23T10:00:00Z"
-}
+```bash
+curl -s -X POST http://localhost:8001/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Call the ping tool and report the timestamp.","agent_name":"default"}'
 ```
 
----
+## Agents
 
-## Query pipeline (typical flow)
+`POST /chat` takes `message`, optional `run_id`, and `agent_name`:
 
-1. User prompt arrives at `/chat`
-2. Compute embedding for prompt (or use Ollama embedding model if configured)
-3. Query Qdrant: `top_k`
-4. Build RAG context block
-5. Call Ollama `/api/chat`
-6. Return response + optionally retrieved sources
+- **default**: tool-calling agent. May call exactly one tool (`ping`, `add`, `rag_search`, ...) then must finalise.
+- **fastfinance_ads**: generates ad copy for a fictional lender as a fixed JSON schema. Grounded in brand/product documents retrieved from Qdrant; the schema is validated (three ads, mandatory disclaimer) before the response is accepted.
+- **school_of_hard_knocks**: blunt coaching persona, fixed section format, tools disabled.
 
----
+Tool availability is enforced in code (an allowlist per agent), not just in the prompt. If a tools-disabled agent emits a tool call, the agent re-prompts once with tools stripped.
 
-## What makes this “agentic” (not just RAG)
+## Observability
 
-- Retrieval isn’t a fixed step — it can be routed:
-   - different collections per intent
-   - different top-k per query type
-   - metadata filters when the user specifies a domain
-- The “agent” can decide:
-   - when to retrieve vs answer directly
-   - when to ask a follow-up (if missing context)
-   - how to ground claims vs hedge
+Every run writes an event trail: `user_message`, `llm_raw` (verbatim model output), `tool_call`, `tool_result`, `tool_error`, and a named `final_*` event for every exit path (`final`, `final_fallback`, `final_forced`, `final_typeless_json`, `final_empty_coerced`, ...).
 
----
+```bash
+curl 'http://localhost:8001/events?limit=50&run_id=<id>'
+```
 
-## Project goals
+The guards in the agent loop exist because this log made specific misbehaviours visible; the tests in `tests/` pin each one.
 
-- Local-first, cost-controlled RAG stack
-- Modular components (swap model, embeddings, chunker, retriever)
-- Grounded outputs with low hallucination risk
-- Ready to scale into multi-agent routing + evaluation loops later
+## Configuration
 
----
+All settings come from env vars (see `app/core/config.py` for defaults):
+
+```bash
+LLM_PROVIDER=ollama              # or openai_compat (llama.cpp server, vLLM, LM Studio)
+OLLAMA_BASE_URL=http://ollama:11434
+OLLAMA_MODEL=llama3.1:8b         # any pulled Ollama model works
+
+QDRANT_URL=http://qdrant:6333
+QDRANT_COLLECTION=monc_rag
+EMBED_MODEL=sentence-transformers/all-mpnet-base-v2
+EMBED_DIM=768
+RAG_TOP_K=8
+RAG_MIN_SCORE=0.25
+
+DATABASE_URL=postgresql+psycopg2://postgres:postgres@postgres:5432/mcp
+REQUIRE_DB=true                  # fail fast if the event DB is down
+```
+
+Swapping the model is a config change: set `OLLAMA_MODEL` and restart the API container. The smaller the model, the more the defensive loop earns its keep.
+
+## Ingestion
+
+Drop `.md`/`.txt` files into `data/rag_resources/` and run:
+
+```bash
+docker compose exec api python scripts/ingest_folder.py
+```
+
+Chunks are split on paragraphs, embedded locally, cached by content hash (re-ingesting only embeds what changed), and upserted into Qdrant with `brand` / `country` / `source_type` metadata for filtered retrieval.
+
+## Development
+
+```bash
+pip install -r requirements.txt   # API deps + streamlit + pytest
+python -m pytest tests/ -q
+```
+
+CI (`.github/workflows/ci.yml`) compiles every module and runs the agent guard tests on each push and PR.
 
 ## Troubleshooting
 
-### Ollama port already in use
+- **404 from Ollama on `/api/chat`**: the model isn't pulled. `docker compose exec ollama ollama pull <model>`.
+- **Qdrant unreachable**: `curl http://localhost:6333/collections`. The API degrades gracefully (retrieval returns no hits) unless `REQUIRE_QDRANT=true`.
+- **Empty or odd agent outputs**: `GET /events?run_id=...` and read the `llm_raw` events; the exit-path event name tells you which guard fired.
 
-If you see:
-`bind: address already in use`
+## Roadmap
 
-Check what is using the port:
-```bash
-lsof -i :11434
-```
-
-Stop the process or change the port.
-
-### Qdrant connection issues
-
-Confirm Qdrant is reachable:
-```bash
-curl http://localhost:6333/collections
-```
-
----
-
-## Next improvements (practical roadmap)
-
-- Add metadata-based routing (filters by doc/type)
-- Add citations in responses (source chunk IDs)
-- Add chunk-level reranking
-- Add eval harness (faithfulness + relevance)
-- Add streaming responses from Ollama
-- Add multi-collection indexing per domain
-
----
-```
+- Eval harness for faithfulness and compliance (highest priority: generation can still violate seeded brand rules)
+- Chunk-level reranking and inline citations (chunk IDs are already returned)
+- Streaming responses
+- Multi-collection routing per domain
