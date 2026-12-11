@@ -33,6 +33,41 @@ def build_message_from_params(agent: str, params: dict) -> str:
         lines.append(f"{k}: {v_str}")
     return "\n".join(lines).strip()
 
+def render_ad_copy(data: dict) -> bool:
+    """
+    Render the Fast Finance ad schema as readable cards.
+    Returns True if the dict matched the schema.
+    """
+    ads = data.get("ads")
+    if not isinstance(ads, list) or not ads:
+        return False
+
+    meta = " · ".join(
+        str(data[k]) for k in ["brand", "product", "channel", "country"] if data.get(k)
+    )
+    if meta:
+        st.caption(meta)
+
+    for i, ad in enumerate(ads, 1):
+        if not isinstance(ad, dict):
+            continue
+        st.markdown(f"**Ad {i} — {ad.get('headline', '').strip()}**")
+        if ad.get("primary_text"):
+            st.markdown(ad["primary_text"].strip())
+        if ad.get("cta"):
+            st.markdown(f"→ *{ad['cta'].strip()}*")
+        st.divider()
+
+    notes = data.get("compliance_notes")
+    if isinstance(notes, list) and notes:
+        st.markdown("**Compliance notes**")
+        for n in notes:
+            st.markdown(f"- {n}")
+
+    with st.expander("Raw JSON"):
+        st.json(data)
+    return True
+
 def render_output(output):
     """
     Prefer human-friendly text, but keep raw JSON available.
@@ -42,10 +77,32 @@ def render_output(output):
         if not text:
             st.info("Empty response.")
             return
+        # Agents like fastfinance_ads return a JSON object serialized
+        # into the output string; parse it so it renders like a result,
+        # not a wall of JSON.
+        if text.startswith("{") and text.endswith("}"):
+            try:
+                parsed = json.loads(text)
+            except Exception:
+                parsed = None
+            if isinstance(parsed, dict):
+                render_output(parsed)
+                return
         st.markdown(text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\n\n"))
         return
 
     if isinstance(output, dict):
+        if render_ad_copy(output):
+            return
+        # A dict of section-title -> text (e.g. coaching output) reads
+        # better as headed sections than as a JSON tree.
+        if output and all(isinstance(v, str) for v in output.values()):
+            for k, v in output.items():
+                st.markdown(f"**{k}**")
+                st.markdown(v.strip().replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\n\n"))
+            with st.expander("Raw JSON"):
+                st.json(output)
+            return
         for key in ["text", "ad_copy", "advice", "output", "answer", "message"]:
             val = output.get(key)
             if isinstance(val, str) and val.strip():
