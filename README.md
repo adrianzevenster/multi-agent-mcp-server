@@ -108,6 +108,16 @@ docker compose exec api python scripts/ingest_folder.py
 
 Chunks are split on paragraphs, embedded locally, cached by content hash (re-ingesting only embeds what changed), and upserted into Qdrant with `brand` / `country` / `source_type` metadata for filtered retrieval.
 
+## Compliance gate
+
+Generated ad copy is validated before it leaves the agent (`app/agents/compliance.py`):
+
+- **Forbidden claims** from the brand guidelines are rejected: "instant", "guaranteed approval", timelines ("same day", "24 hours", "within N days"), "risk-free", "no credit checks".
+- **Invented figures** are rejected: any monetary amount, rate, or "up to X" claim that does not appear in the retrieved context is treated as fabricated.
+- The mandatory disclaimer and three-ad schema are enforced.
+
+A blocked generation returns an explanation ("Ad copy blocked by compliance checks: ...") and logs a `final_blocked_compliance` event with the violation list. The rules live in data as documents *and* in code as the gate; the prompt asks, the gate enforces.
+
 ## Development
 
 ```bash
@@ -117,6 +127,21 @@ python -m pytest tests/ -q
 
 CI (`.github/workflows/ci.yml`) compiles every module and runs the agent guard tests on each push and PR.
 
+### Eval harness
+
+`evals/` measures model behavior against a running stack; it is not part of PR CI because it needs a pulled model:
+
+```bash
+python -m evals.run_eval --api http://localhost:8001 --runs 3
+```
+
+Two severities:
+
+- **Hard guarantees** (any failure exits non-zero): no compliance violation ever reaches the caller, no empty outputs.
+- **Quality rates** (threshold via `--min-quality`): ad copy accepted by the gate first try, correct tool selection, figures grounded in sources, coaching responses of usable length.
+
+Run it before and after changing `OLLAMA_MODEL` to compare models on your actual workload; the JSON report lands in `evals/report.json`.
+
 ## Troubleshooting
 
 - **404 from Ollama on `/api/chat`**: the model isn't pulled. `docker compose exec ollama ollama pull <model>`.
@@ -125,7 +150,6 @@ CI (`.github/workflows/ci.yml`) compiles every module and runs the agent guard t
 
 ## Roadmap
 
-- Eval harness for faithfulness and compliance (highest priority: generation can still violate seeded brand rules)
 - Chunk-level reranking and inline citations (chunk IDs are already returned)
 - Streaming responses
 - Multi-collection routing per domain
