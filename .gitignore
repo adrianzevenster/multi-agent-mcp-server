@@ -9,3 +9,9 @@ __pycache__/
 .idea/
 .vscode/
 adk-agent-key.json
+
+# local artifacts
+embed_cache.sqlite
+mcp_logs.db
+*.mp4
+.pytest_cache/

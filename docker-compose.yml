@@ -180,7 +180,7 @@ services:
       - ./:/app
     environment:
       API_URL: http://api:8000
-    command: sh -lc "pip install -r requirements.txt && streamlit run app/ui/streamlit_app.py --server.address 0.0.0.0 --server.port 8501"
+    command: sh -lc "pip install --no-cache-dir streamlit requests python-dotenv && streamlit run app/ui/streamlit_app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true"
     ports:
       - "8501:8501"
     depends_on:
