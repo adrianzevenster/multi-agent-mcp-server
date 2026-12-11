@@ -1,0 +1,126 @@
+"""
+Tests for the ad compliance checker and its integration in the agent.
+
+The two seed violations here were observed in real generations:
+"instant access to funds" and an invented "up to N1M in credit".
+"""
+from __future__ import annotations
+
+import json
+
+from app.agents.compliance import (
+    extract_claim_tokens,
+    find_violations,
+    validate_ad_payload,
+)
+
+from tests.test_tool_calling_agent import make_agent
+
+
+CLEAN_AD = {
+    "headline": "Grow Your Business",
+    "primary_text": "Flexible funding options for SMEs. T&Cs and eligibility apply.",
+    "cta": "Learn More",
+}
+
+
+def payload_with(ad):
+    return {
+        "brand": "Fast Finance",
+        "product": "SME Credit Line",
+        "channel": "META",
+        "country": "NG",
+        "audience": "SMEs",
+        "objective": "leads",
+        "ads": [dict(CLEAN_AD), dict(CLEAN_AD), ad],
+        "compliance_notes": ["T&Cs and eligibility apply."],
+    }
+
+
+# ------------------------------------------------------------- find_violations
+
+def test_observed_violation_instant_access():
+    v = find_violations("Get instant access to funds, T&Cs and eligibility apply.")
+    assert any("instant" in x for x in v)
+
+
+def test_observed_violation_invented_amount():
+    v = find_violations("Get up to N1M in credit with flexible repayment terms.")
+    assert any("invented figure" in x for x in v)
+
+
+def test_forbidden_timelines_and_promises():
+    for text in [
+        "Approved today!",
+        "Funds within 24 hours",
+        "Same-day decisions",
+        "Guaranteed approval for everyone",
+        "No credit checks required",
+        "Risk-free borrowing",
+        "Get approved in minutes",
+    ]:
+        assert find_violations(text), f"expected violation for: {text}"
+
+
+def test_clean_copy_passes():
+    assert find_violations(CLEAN_AD["primary_text"]) == []
+
+
+def test_figures_present_in_context_are_allowed():
+    ctx = "Official product terms: interest rate of 4.5% per annum applies."
+    assert find_violations("Rates from 4.5% subject to eligibility.", context=ctx) == []
+    assert find_violations("Rates from 9.9% subject to eligibility.", context=ctx)
+
+
+def test_extract_claim_tokens_variants():
+    toks = extract_claim_tokens("Borrow ₦500,000 or up to 2 million naira at 4.5%")
+    assert "₦500000" in toks
+    assert "4.5%" in toks
+
+
+# --------------------------------------------------------- validate_ad_payload
+
+def test_valid_payload_passes():
+    assert validate_ad_payload(payload_with(dict(CLEAN_AD))) == []
+
+
+def test_payload_wrong_ad_count():
+    p = payload_with(dict(CLEAN_AD))
+    p["ads"] = p["ads"][:2]
+    assert any("exactly 3" in v for v in validate_ad_payload(p))
+
+
+def test_payload_missing_disclaimer():
+    bad = dict(CLEAN_AD, primary_text="Flexible funding options for SMEs.")
+    assert any("disclaimer" in v for v in validate_ad_payload(payload_with(bad)))
+
+
+def test_payload_flags_which_ad_violates():
+    bad = dict(CLEAN_AD, primary_text="Instant approval! T&Cs and eligibility apply.")
+    v = validate_ad_payload(payload_with(bad))
+    assert any(x.startswith("ad 3:") for x in v)
+
+
+# ------------------------------------------------------------ agent integration
+
+def test_agent_blocks_noncompliant_final():
+    bad = dict(CLEAN_AD, primary_text="Get instant access to N1M. T&Cs and eligibility apply.")
+    final = json.dumps({"type": "final", "output": json.dumps(payload_with(bad))})
+    agent, _ = make_agent([final])
+    _, out, _ = agent.run("campaign for SME credit line", run_id=None, agent_name="fastfinance_ads")
+    assert out.startswith("Ad copy blocked by compliance checks:")
+    assert "instant" in out
+
+
+def test_agent_passes_compliant_final():
+    final = json.dumps({"type": "final", "output": json.dumps(payload_with(dict(CLEAN_AD)))})
+    agent, _ = make_agent([final])
+    _, out, _ = agent.run("campaign for SME credit line", run_id=None, agent_name="fastfinance_ads")
+    assert json.loads(out)["ads"][0]["headline"] == "Grow Your Business"
+
+
+def test_gate_ignores_non_ad_agents():
+    sections = {"1) Reality Check": "Ship it.", "2) Plan": "Do 100 reps of courage."}
+    agent, _ = make_agent([json.dumps(sections)])
+    _, out, _ = agent.run("coach me", run_id=None, agent_name="school_of_hard_knocks")
+    assert json.loads(out) == sections

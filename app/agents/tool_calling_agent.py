@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.core.logging_db import DbLogger
 from app.mcp.tool_registry import ToolRegistry
 from app.agents.system_prompts import system_for_agent
+from app.agents.compliance import validate_ad_payload
 
 from app.llm.ollama_client import OllamaClient
 from app.llm.openai_compat_client import OpenAICompatClient
@@ -244,6 +245,45 @@ class ToolCallingAgent:
         except Exception:
             return False
 
+    AD_AGENT_KEYS = {"fastfinance", "fast_finance", "fastfinance_ads", "ads"}
+
+    @staticmethod
+    def _rag_context_from_tool_calls(tool_calls: List[Dict[str, Any]]) -> str:
+        return "\n".join(
+            h.get("text", "")
+            for t in tool_calls
+            if t.get("name") == "rag_search"
+            for h in (t.get("result") or [])
+            if isinstance(h, dict)
+        )
+
+    def _ad_compliance_gate(
+            self,
+            agent_key: str,
+            out: str,
+            tool_calls: List[Dict[str, Any]],
+    ) -> Tuple[str, List[str]]:
+        """
+        Enforce brand compliance on ad payloads before they leave the agent.
+        Non-ad agents and non-ad outputs pass through untouched.
+        Returns (output, violations); violations non-empty means blocked.
+        """
+        if agent_key not in self.AD_AGENT_KEYS:
+            return out, []
+        try:
+            obj = json.loads(out)
+        except Exception:
+            return out, []
+        if not isinstance(obj, dict) or "ads" not in obj:
+            return out, []
+
+        context = self._rag_context_from_tool_calls(tool_calls)
+        violations = validate_ad_payload(obj, context=context)
+        if violations:
+            blocked = "Ad copy blocked by compliance checks: " + "; ".join(violations)
+            return blocked, violations
+        return out, []
+
     def _force_finalize_safely(
             self,
             *,
@@ -391,6 +431,15 @@ class ToolCallingAgent:
                     try:
                         obj = json.loads(out) if isinstance(out, str) else out
                         if isinstance(obj, dict) and self._fastfinance_ads_valid(obj):
+                            out, violations = self._ad_compliance_gate(agent_key, out, tool_calls)
+                            if violations:
+                                self._log(
+                                    "final_blocked_compliance",
+                                    {"output": out, "violations": violations},
+                                    run_id=run_id,
+                                    agent_name=agent_name,
+                                )
+                                return run_id, out, tool_calls
                             self._log("final_fastfinance_ads", {"output": out}, run_id=run_id, agent_name=agent_name)
                             return run_id, out, tool_calls
                     except Exception:
@@ -417,6 +466,15 @@ class ToolCallingAgent:
 
             if self._looks_like_type_less_final(parsed):
                 out = self._normalize_final_output(parsed.get("output", parsed))
+                out, violations = self._ad_compliance_gate(agent_key, out, tool_calls)
+                if violations:
+                    self._log(
+                        "final_blocked_compliance",
+                        {"output": out, "violations": violations},
+                        run_id=run_id,
+                        agent_name=agent_name,
+                    )
+                    return run_id, out, tool_calls
                 self._log("final_typeless_json", {"output": out}, run_id=run_id, agent_name=agent_name)
                 return run_id, out, tool_calls
 
@@ -543,6 +601,16 @@ class ToolCallingAgent:
                                 out = one
                             else:
                                 out = "I couldn't complete the request."
+
+                out, violations = self._ad_compliance_gate(agent_key, out, tool_calls)
+                if violations:
+                    self._log(
+                        "final_blocked_compliance",
+                        {"output": out, "violations": violations},
+                        run_id=run_id,
+                        agent_name=agent_name,
+                    )
+                    return run_id, out, tool_calls
 
                 self._log("final", {"output": out}, run_id=run_id, agent_name=agent_name)
                 return run_id, out, tool_calls
