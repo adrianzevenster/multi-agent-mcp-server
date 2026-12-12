@@ -15,19 +15,21 @@ from typing import Any, Dict, List
 
 # Forbidden claims per the Fast Finance brand guidelines
 # (data/rag_resources/fastfinance_brand.md). Patterns are deliberately broad:
-# over-blocking is the safe direction for financial copy.
+# over-blocking is the safe direction for financial copy. Word separators use
+# [\s-]+ so hyphenated evasions ("guaranteed-approval", "no-credit-checks")
+# are caught alongside the spaced forms.
 FORBIDDEN_CLAIMS = [
-    (r"\bguaranteed?\s+approval\b", "guaranteed approval"),
+    (r"\bguaranteed?[\s-]+approval\b", "guaranteed approval"),
     (r"\binstant(?:ly)?\b", "instant claim"),
-    (r"\bimmediate\s+(?:access|approval|funds)\b", "immediacy claim"),
+    (r"\bimmediate[\s-]+(?:access|approval|funds)\b", "immediacy claim"),
     (r"\bsame[-\s]?day\b", "same-day timeline"),
-    (r"\b24\s*hours?\b", "24-hour timeline"),
-    (r"\bwithin\s+\d+\s*(?:minutes?|hours?|days?)\b", "approval timeline"),
-    (r"\bapproved?\s+(?:today|now|fast|quickly)\b", "approval speed claim"),
-    (r"\bget\s+approved\b", "approval promise"),
+    (r"\b24[\s-]*hours?\b", "24-hour timeline"),
+    (r"\bwithin[\s-]+\d+[\s-]*(?:minutes?|hours?|days?)\b", "approval timeline"),
+    (r"\bapproved?[\s-]+(?:today|now|fast|quickly)\b", "approval speed claim"),
+    (r"\bget[\s-]+approved\b", "approval promise"),
     (r"\brisk[-\s]?free\b", "risk-free claim"),
-    (r"\beveryone\s+qualifies\b", "universal eligibility claim"),
-    (r"\bno\s+credit\s+checks?\b", "no-credit-check claim"),
+    (r"\beveryone[\s-]+qualifies\b", "universal eligibility claim"),
+    (r"\bno[\s-]+credit[\s-]+checks?\b", "no-credit-check claim"),
 ]
 
 REQUIRED_DISCLAIMER = "T&Cs and eligibility apply."
