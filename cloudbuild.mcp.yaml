@@ -1,7 +1,0 @@
-steps:
-  - name: gcr.io/cloud-builders/docker
-    args: ["build", "-t", "$_IMAGE", "-f", "Dockerfile.mcp", "."]
-images:
-  - "$_IMAGE"
-substitutions:
-  _IMAGE: "africa-south1-docker.pkg.dev/multi-agent-rag-mcp/mcp/mcp-http:latest"
