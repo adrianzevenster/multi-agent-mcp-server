@@ -1,0 +1,15 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+ENV PORT=8080
+EXPOSE 8080
+
+# Update the path below to wherever streamlit_app.py lives in your repo
+CMD ["sh", "-c", "streamlit run app/ui/streamlit_app.py --server.address=0.0.0.0 --server.port=$PORT --server.headless=true"]
+
