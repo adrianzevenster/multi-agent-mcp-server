@@ -1,0 +1,36 @@
+# VCS and CI
+.git
+.gitignore
+.github
+
+# Secrets and env files (never bake into image layers)
+.env
+.env.*
+*.env
+
+# Virtualenvs
+.venv
+.venv*/
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Local runtime artifacts and data stores
+*.sqlite
+*.db
+*.log
+*.mp4
+
+# Non-runtime project files
+tests/
+evals/
+docker-compose.yml
+README.md
+release_notes.md
+.dockerignore
+.idea/
+.vscode/
+.claude/
