@@ -1,15 +1,22 @@
-FROM python:3.11-slim
+# python:3.11-slim, pinned by manifest-list digest for reproducible builds.
+# Refresh with: docker buildx imagetools inspect python:3.11-slim
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN useradd --create-home --uid 10001 appuser
 
 WORKDIR /app
 
-COPY requirements.txt .
+COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY --chown=appuser:appuser . .
+
+# Drop privileges: the UI runs as an unprivileged user at runtime.
+USER appuser
 
 ENV PORT=8080
 EXPOSE 8080
-
-# Update the path below to wherever streamlit_app.py lives in your repo
 CMD ["sh", "-c", "streamlit run app/ui/streamlit_app.py --server.address=0.0.0.0 --server.port=$PORT --server.headless=true"]
-
