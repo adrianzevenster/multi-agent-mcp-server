@@ -17,7 +17,7 @@ services:
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-monc_rag}
       EMBED_DIM: ${EMBED_DIM:-768}
       EMBED_MODEL: ${EMBED_MODEL:-sentence-transformers/all-mpnet-base-v2}
-      EMBED_CACHE_PATH: ${EMBED_CACHE_PATH:-/app/embed_cache.sqlite}
+      EMBED_CACHE_PATH: ${EMBED_CACHE_PATH:-/tmp/embed_cache.sqlite}
       RAG_TOP_K: ${RAG_TOP_K:-8}
       RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.25}
 
@@ -148,7 +148,7 @@ services:
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-monc_rag}
       EMBED_DIM: ${EMBED_DIM:-768}
       EMBED_MODEL: ${EMBED_MODEL:-sentence-transformers/all-mpnet-base-v2}
-      EMBED_CACHE_PATH: ${EMBED_CACHE_PATH:-/app/embed_cache.sqlite}
+      EMBED_CACHE_PATH: ${EMBED_CACHE_PATH:-/tmp/embed_cache.sqlite}
     volumes:
       - ./:/app
     depends_on:

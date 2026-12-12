@@ -42,7 +42,8 @@ class Settings:
 
     embed_model: str = os.getenv("EMBED_MODEL", "sentence-transformers/all-mpnet-base-v2")
     embed_dim: int = int(os.getenv("EMBED_DIM", "768"))
-    embed_cache_path: str = os.getenv("EMBED_CACHE_PATH", "./embed_cache.sqlite")
+    # /tmp so the cache works under read-only root filesystems and any CWD.
+    embed_cache_path: str = os.getenv("EMBED_CACHE_PATH", "/tmp/embed_cache.sqlite")
 
     rag_top_k: int = int(os.getenv("RAG_TOP_K", "8"))
     rag_min_score: float = float(os.getenv("RAG_MIN_SCORE", "0.25"))

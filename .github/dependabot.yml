@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Keep the pinned python:3.11-slim digests fresh (Dockerfile and
+  # Dockerfile.streamlit): opens a PR when the upstream tag moves, so the
+  # digest pin does not silently fall behind base-image security patches.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Actions used by .github/workflows/ci.yml.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
