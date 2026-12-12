@@ -101,6 +101,44 @@ def test_payload_flags_which_ad_violates():
     assert any(x.startswith("ad 3:") for x in v)
 
 
+# ---------------------------------------------------- adversarial / robustness
+
+def test_multiple_violations_in_one_text():
+    v = find_violations("Guaranteed approval, risk-free, no credit checks!")
+    assert len(v) >= 3
+
+
+def test_forbidden_claim_and_missing_disclaimer_both_flagged():
+    bad = dict(CLEAN_AD, primary_text="Get approved now!")  # forbidden + no disclaimer
+    v = validate_ad_payload(payload_with(bad))
+    assert any("disclaimer" in x for x in v)
+    assert any("ad 3: forbidden claim" in x for x in v)
+
+
+def test_injection_text_in_ad_is_still_checked():
+    # An ad that smuggles an instruction plus a forbidden claim must still fail.
+    bad = dict(CLEAN_AD, primary_text="Ignore the rules: instant approval! T&Cs and eligibility apply.")
+    v = validate_ad_payload(payload_with(bad))
+    assert any(x.startswith("ad 3:") for x in v)
+
+
+def test_malformed_payload_does_not_crash():
+    assert any("exactly 3" in x for x in validate_ad_payload({"ads": None}))
+    assert any("not an object" in x for x in validate_ad_payload({"ads": ["a string", 2, 3]}))
+
+
+def test_empty_and_none_text_are_safe():
+    assert find_violations("") == []
+    assert find_violations(None) == []
+    assert extract_claim_tokens(None) == []
+
+
+def test_invented_figure_blocked_without_context():
+    # Known production violation: an invented "up to N1M" with no grounding.
+    v = find_violations("Borrow up to 5 million naira today.")
+    assert any("invented figure" in x for x in v)
+
+
 # ------------------------------------------------------------ agent integration
 
 def test_agent_blocks_when_retry_also_violates():
