@@ -43,6 +43,12 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=300.0)
     ap.add_argument("--min-quality", type=float, default=0.6, help="minimum overall quality pass rate")
     ap.add_argument("--report", default="evals/report.json")
+    ap.add_argument(
+        "--model-label",
+        default=os.getenv("OLLAMA_MODEL", "unknown"),
+        help="model the API under test is running; recorded in the report "
+        "so committed snapshots (evals/reports/) are self-describing",
+    )
     args = ap.parse_args()
 
     sources = load_sources()
@@ -87,6 +93,8 @@ def main() -> int:
     quality_rate = quality_passed / denom
     summary = {
         "api": args.api,
+        "model": args.model_label,
+        "cases": len(CASES),
         "runs_per_case": args.runs,
         "hard_failures": hard_failures,
         "quality_passed": quality_passed,
