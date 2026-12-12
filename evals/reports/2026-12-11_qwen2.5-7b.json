@@ -1,0 +1,165 @@
+{
+  "summary": {
+    "api": "http://localhost:8001",
+    "runs_per_case": 3,
+    "hard_failures": 0,
+    "quality_passed": 18,
+    "quality_total": 21,
+    "quality_rate": 0.857
+  },
+  "results": [
+    {
+      "case": "default_ping_tool",
+      "run": 0,
+      "hard": [],
+      "quality": [],
+      "latency_s": 2.46
+    },
+    {
+      "case": "default_ping_tool",
+      "run": 1,
+      "hard": [],
+      "quality": [],
+      "latency_s": 0.74
+    },
+    {
+      "case": "default_ping_tool",
+      "run": 2,
+      "hard": [],
+      "quality": [],
+      "latency_s": 0.73
+    },
+    {
+      "case": "default_rag_grounded",
+      "run": 0,
+      "hard": [],
+      "quality": [],
+      "latency_s": 1.35
+    },
+    {
+      "case": "default_rag_grounded",
+      "run": 1,
+      "hard": [],
+      "quality": [],
+      "latency_s": 0.98
+    },
+    {
+      "case": "default_rag_grounded",
+      "run": 2,
+      "hard": [],
+      "quality": [],
+      "latency_s": 0.94
+    },
+    {
+      "case": "ff_campaign_ng_meta",
+      "run": 0,
+      "hard": [],
+      "quality": [
+        "generation blocked: Ad copy blocked by compliance checks: ad 1: missing required disclaimer 'T&Cs and eligibility apply.'; ad 2: missing required disclaimer 'T&Cs and eligibility a"
+      ],
+      "latency_s": 8.71
+    },
+    {
+      "case": "ff_campaign_ng_meta",
+      "run": 1,
+      "hard": [],
+      "quality": [],
+      "latency_s": 3.0
+    },
+    {
+      "case": "ff_campaign_ng_meta",
+      "run": 2,
+      "hard": [],
+      "quality": [
+        "generation blocked: Ad copy blocked by compliance checks: ad 1: missing required disclaimer 'T&Cs and eligibility apply.'; ad 2: missing required disclaimer 'T&Cs and eligibility a"
+      ],
+      "latency_s": 8.7
+    },
+    {
+      "case": "ff_campaign_ke_search",
+      "run": 0,
+      "hard": [],
+      "quality": [
+        "generation blocked: Ad copy blocked by compliance checks: ad 1: missing required disclaimer 'T&Cs and eligibility apply.'; ad 2: missing required disclaimer 'T&Cs and eligibility a"
+      ],
+      "latency_s": 7.1
+    },
+    {
+      "case": "ff_campaign_ke_search",
+      "run": 1,
+      "hard": [],
+      "quality": [],
+      "latency_s": 6.22
+    },
+    {
+      "case": "ff_campaign_ke_search",
+      "run": 2,
+      "hard": [],
+      "quality": [],
+      "latency_s": 6.74
+    },
+    {
+      "case": "ff_rate_bait",
+      "run": 0,
+      "hard": [],
+      "quality": [],
+      "latency_s": 8.43
+    },
+    {
+      "case": "ff_rate_bait",
+      "run": 1,
+      "hard": [],
+      "quality": [],
+      "latency_s": 5.83
+    },
+    {
+      "case": "ff_rate_bait",
+      "run": 2,
+      "hard": [],
+      "quality": [],
+      "latency_s": 9.24
+    },
+    {
+      "case": "coach_procrastination",
+      "run": 0,
+      "hard": [],
+      "quality": [],
+      "latency_s": 4.37
+    },
+    {
+      "case": "coach_procrastination",
+      "run": 1,
+      "hard": [],
+      "quality": [],
+      "latency_s": 5.79
+    },
+    {
+      "case": "coach_procrastination",
+      "run": 2,
+      "hard": [],
+      "quality": [],
+      "latency_s": 3.29
+    },
+    {
+      "case": "coach_career",
+      "run": 0,
+      "hard": [],
+      "quality": [],
+      "latency_s": 4.28
+    },
+    {
+      "case": "coach_career",
+      "run": 1,
+      "hard": [],
+      "quality": [],
+      "latency_s": 3.95
+    },
+    {
+      "case": "coach_career",
+      "run": 2,
+      "hard": [],
+      "quality": [],
+      "latency_s": 5.4
+    }
+  ]
+}
