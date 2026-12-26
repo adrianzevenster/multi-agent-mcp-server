@@ -1,6 +1,6 @@
 # python:3.11-slim, pinned by manifest-list digest for reproducible builds.
 # Refresh with: docker buildx imagetools inspect python:3.11-slim
-FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
